@@ -1,0 +1,672 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>We Are What We Think - Typographic Portrait</title>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation/selfie_segmentation.js" crossorigin="anonymous"></script>
+
+<style>
+:root {
+  --bg-color: #000000;
+  --text-color: #ffffff;
+  --ui-bg: rgba(25, 25, 25, 0.85);
+  --ui-text: #ffffff;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg-color);
+  color: var(--ui-text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  overflow: hidden;
+}
+
+canvas {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+  object-fit: cover;
+}
+
+#ui-panel {
+  position: absolute;
+  bottom: 32px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--ui-bg);
+  padding: 8px 12px;
+  border-radius: 50px;
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  z-index: 10;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  white-space: nowrap;
+  flex-wrap: nowrap; /* Forces everything to stay on one line */
+  justify-content: center;
+}
+
+.control-group {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  padding-right: 16px;
+  border-right: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+/* Ensure the style group keeps its border to separate it from the buttons */
+.control-group:nth-child(3) {
+  border-right: 1px solid rgba(255, 255, 255, 0.15); 
+}
+
+label {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  opacity: 0.6;
+  font-weight: 600;
+}
+
+input[type="text"] {
+  padding: 6px 10px;
+  font-size: 13px;
+  width: 150px; /* Slightly reduced to fit new button */
+  border: none;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--ui-text);
+  outline: none;
+  transition: background 0.2s;
+}
+
+input[type="text"]:focus {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+input[type="range"] {
+  width: 70px;
+  cursor: pointer;
+  accent-color: var(--ui-text);
+}
+
+select {
+  padding: 6px 10px;
+  font-size: 12px;
+  border: none;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--ui-text);
+  outline: none;
+  cursor: pointer;
+}
+
+select option {
+  background: #222;
+  color: #fff;
+}
+
+input[type="color"] {
+  -webkit-appearance: none;
+  border: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  cursor: pointer;
+  padding: 0;
+  background: none;
+}
+
+input[type="color"]::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+input[type="color"]::-webkit-color-swatch {
+  border: 2px solid rgba(255, 255, 255, 0.5);
+  border-radius: 50%;
+}
+
+.color-controls {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+button {
+  padding: 8px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  border: none;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.15);
+  color: var(--ui-text);
+  transition: all 0.2s;
+}
+
+button:hover {
+  background: rgba(255, 255, 255, 0.25);
+}
+
+#btn-split {
+  background: rgba(100, 100, 255, 0.2);
+}
+#btn-split.active {
+  background: #4facfe;
+  color: #fff;
+}
+
+button.danger {
+  background: #ff4444;
+  color: #ffffff;
+}
+
+button.danger:hover {
+  background: #cc0000;
+}
+
+#webcam { display: none; }
+
+#loading {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 15px;
+  letter-spacing: 0.2em;
+  font-weight: bold;
+  pointer-events: none;
+  transition: opacity 0.5s;
+}
+
+/* --- Timer UI Styles --- */
+#timer-menu {
+  display: none;
+  position: absolute;
+  bottom: 90px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--ui-bg);
+  padding: 12px 20px;
+  border-radius: 12px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  z-index: 20;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  text-align: center;
+}
+
+#timer-menu h3 {
+  margin: 0 0 10px 0;
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.timer-buttons {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+}
+
+#big-countdown {
+  display: none;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 120px;
+  font-weight: 900;
+  color: white;
+  text-shadow: 0 0 20px rgba(0,0,0,0.8);
+  z-index: 30;
+  pointer-events: none;
+}
+
+#stop-recording-btn {
+  display: none;
+  position: absolute;
+  top: 30px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  padding: 12px 24px;
+  font-size: 14px;
+  border-radius: 30px;
+  box-shadow: 0 4px 15px rgba(255, 0, 0, 0.3);
+}
+
+.recording-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  background-color: white;
+  border-radius: 50%;
+  margin-right: 8px;
+  animation: pulse 1s infinite;
+}
+
+@keyframes pulse {
+  0% { opacity: 1; }
+  50% { opacity: 0.3; }
+  100% { opacity: 1; }
+}
+</style>
+</head>
+<body>
+
+<div id="loading">INITIALIZING TYPOGRAPHY MESH...</div>
+<div id="big-countdown">3</div>
+<button id="stop-recording-btn" class="danger"><span class="recording-dot"></span>STOP RECORDING</button>
+
+<div id="timer-menu">
+  <h3 id="timer-title">Set Timer</h3>
+  <div class="timer-buttons">
+    <button class="timer-btn" data-time="3">3 Sec</button>
+    <button class="timer-btn" data-time="5">5 Sec</button>
+    <button class="timer-btn" data-time="10">10 Sec</button>
+    <button id="cancel-timer">Cancel</button>
+  </div>
+</div>
+
+<video id="webcam" autoplay playsinline muted></video>
+<canvas id="mainCanvas"></canvas>
+
+<div id="ui-panel">
+  <div class="control-group">
+    <label>Words</label>
+    <input type="text" id="thoughtInput" value="Creative Intelligent Brave Sincere Capable Kind Amiable Humorous Patient">
+  </div>
+  
+  <div class="control-group">
+    <label>Size</label>
+    <input type="range" id="textSize" min="6" max="30" value="12">
+  </div>
+  
+  <div class="control-group">
+    <label>Style</label>
+    <select id="fillStyle">
+      <option value="grayscale">Grayscale Video</option>
+      <option value="video">Color Video</option>
+      <option value="solid">Solid Color</option>
+      <option value="gradient">Gradient</option>
+    </select>
+    
+    <div class="color-controls">
+      <input type="color" id="solidColor" value="#00ffcc" style="display: none;">
+      <input type="color" id="gradColor1" value="#00f2fe" style="display: none;">
+      <input type="color" id="gradColor2" value="#4facfe" style="display: none;">
+    </div>
+  </div>
+
+  <div class="actions">
+    <button id="btn-split">🌓 Split: OFF</button>
+    <button id="btn-photo">📷 Photo</button>
+    <button id="btn-video">🎥 Video</button>
+  </div>
+</div>
+
+<script>
+const video = document.getElementById('webcam');
+const mainCanvas = document.getElementById('mainCanvas');
+const mainCtx = mainCanvas.getContext('2d');
+const loadingEl = document.getElementById('loading');
+const thoughtInput = document.getElementById('thoughtInput');
+const textSizeInput = document.getElementById('textSize');
+
+// Color & Style Controls
+const fillStyleSelect = document.getElementById('fillStyle');
+const solidColorInput = document.getElementById('solidColor');
+const gradColor1Input = document.getElementById('gradColor1');
+const gradColor2Input = document.getElementById('gradColor2');
+
+let wordsArray = ["Think"];
+
+// Offscreen canvases for processing
+const textCanvas = document.createElement('canvas');
+const textCtx = textCanvas.getContext('2d');
+
+const videoCanvas = document.createElement('canvas');
+const videoCtx = videoCanvas.getContext('2d');
+
+// NEW: Canvas for the normal, un-textified face (used for Half Mode)
+const normalCanvas = document.createElement('canvas');
+const normalCtx = normalCanvas.getContext('2d');
+
+let layoutTimeout;
+let globalMediaStream = null; 
+let isHalfMode = false; // State tracker for Half/Full face
+
+// Toggle Button Logic
+const btnSplit = document.getElementById('btn-split');
+btnSplit.addEventListener('click', () => {
+  isHalfMode = !isHalfMode;
+  if (isHalfMode) {
+    btnSplit.innerText = "🌓 Split: ON";
+    btnSplit.classList.add('active');
+  } else {
+    btnSplit.innerText = "🌓 Split: OFF";
+    btnSplit.classList.remove('active');
+  }
+});
+
+// --- Generates the Static Text Wall ---
+function generateTextWall() {
+  const w = mainCanvas.width;
+  const h = mainCanvas.height;
+  textCanvas.width = w;
+  textCanvas.height = h;
+  textCtx.clearRect(0, 0, w, h);
+  textCtx.fillStyle = '#ffffff';
+  textCtx.textBaseline = 'top';
+  let y = 0;
+  let wordIdx = 0;
+  const baseSize = parseInt(textSizeInput.value);
+  
+  while (y < h) {
+    let x = 0;
+    let rowMaxHeight = 0;
+    let rowWords = [];
+    
+    while (x < w) {
+      let word = wordsArray[wordIdx % wordsArray.length] + " ";
+      wordIdx++;
+      let sizeMultiplier = Math.random() > 0.85 ? 1.4 : (Math.random() > 0.4 ? 1.1 : 0.9);
+      let fontSize = Math.floor(baseSize * sizeMultiplier);
+      textCtx.font = `900 ${fontSize}px "Arial Black", Impact, sans-serif`;
+      let width = textCtx.measureText(word).width;
+      rowWords.push({ word, x, fontSize, width });
+      x += width;
+      if (fontSize > rowMaxHeight) rowMaxHeight = fontSize;
+    }
+    
+    for (let rw of rowWords) {
+      textCtx.font = `900 ${rw.fontSize}px "Arial Black", Impact, sans-serif`;
+      textCtx.fillText(rw.word, rw.x, y + (rowMaxHeight - rw.fontSize));
+    }
+    y += rowMaxHeight * 0.85; 
+  }
+}
+
+// --- UI Event Listeners ---
+function triggerLayoutUpdate() {
+  const rawText = thoughtInput.value.trim();
+  wordsArray = rawText ? rawText.split(/\s+/) : ["Think"];
+  clearTimeout(layoutTimeout);
+  layoutTimeout = setTimeout(generateTextWall, 100);
+}
+
+thoughtInput.addEventListener('input', triggerLayoutUpdate);
+textSizeInput.addEventListener('input', triggerLayoutUpdate);
+
+fillStyleSelect.addEventListener('change', (e) => {
+  const style = e.target.value;
+  solidColorInput.style.display = style === 'solid' ? 'block' : 'none';
+  gradColor1Input.style.display = style === 'gradient' ? 'block' : 'none';
+  gradColor2Input.style.display = style === 'gradient' ? 'block' : 'none';
+});
+
+function resize() {
+  mainCanvas.width = window.innerWidth;
+  mainCanvas.height = window.innerHeight;
+  videoCanvas.width = window.innerWidth;
+  videoCanvas.height = window.innerHeight;
+  normalCanvas.width = window.innerWidth;
+  normalCanvas.height = window.innerHeight;
+  triggerLayoutUpdate();
+}
+window.addEventListener('resize', resize);
+resize();
+
+// --- MediaPipe Setup ---
+const selfieSegmentation = new SelfieSegmentation({
+  locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation/${file}`
+});
+selfieSegmentation.setOptions({ modelSelection: 1 });
+selfieSegmentation.onResults(onSegmentationResults);
+
+async function startCamera() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { width: 1280, height: 720, facingMode: "user" },
+      audio: true 
+    });
+    globalMediaStream = stream; 
+    video.srcObject = stream;
+    
+    video.addEventListener('loadeddata', () => {
+      loadingEl.style.opacity = 0;
+      triggerLayoutUpdate();
+      requestAnimationFrame(sendVideoToModel);
+    });
+  } catch (err) {
+    loadingEl.innerText = "CAMERA/MIC ACCESS DENIED.";
+  }
+}
+
+async function sendVideoToModel() {
+  if (!video.paused && video.readyState >= 2) {
+    await selfieSegmentation.send({ image: video });
+  }
+  requestAnimationFrame(sendVideoToModel);
+}
+
+// --- The Rendering Pipeline ---
+function onSegmentationResults(results) {
+  const w = mainCanvas.width;
+  const h = mainCanvas.height;
+  const fillMode = fillStyleSelect.value;
+
+  // 1. Prepare Typographic Video Mask 
+  videoCtx.clearRect(0, 0, w, h);
+  videoCtx.save();
+  videoCtx.translate(w, 0);
+  videoCtx.scale(-1, 1); 
+  
+  if (fillMode === 'video' || fillMode === 'grayscale') {
+    videoCtx.filter = fillMode === 'video' ? 
+      'contrast(125%) brightness(110%)' : 
+      'grayscale(100%) contrast(140%) brightness(110%)';
+    videoCtx.drawImage(results.image, 0, 0, w, h);
+  } else {
+    videoCtx.filter = 'grayscale(100%) contrast(140%) brightness(130%)'; 
+    videoCtx.drawImage(results.image, 0, 0, w, h);
+    
+    videoCtx.filter = 'none';
+    videoCtx.globalCompositeOperation = 'multiply';
+    
+    if (fillMode === 'solid') {
+      videoCtx.fillStyle = solidColorInput.value;
+      videoCtx.fillRect(0, 0, w, h);
+    } else if (fillMode === 'gradient') {
+      const grad = videoCtx.createLinearGradient(0, 0, w, h);
+      grad.addColorStop(0, gradColor1Input.value);
+      grad.addColorStop(1, gradColor2Input.value);
+      videoCtx.fillStyle = grad;
+      videoCtx.fillRect(0, 0, w, h);
+    }
+  }
+  
+  videoCtx.filter = 'none'; 
+  videoCtx.globalCompositeOperation = 'destination-in';
+  videoCtx.drawImage(results.segmentationMask, 0, 0, w, h);
+  videoCtx.restore();
+
+  // 2. Prepare Normal Face Mask (Only if Half Mode is ON)
+  if (isHalfMode) {
+    normalCtx.clearRect(0, 0, w, h);
+    normalCtx.save();
+    normalCtx.translate(w, 0);
+    normalCtx.scale(-1, 1);
+    // Draw raw video slightly brightened
+    normalCtx.filter = 'contrast(110%) brightness(105%)';
+    normalCtx.drawImage(results.image, 0, 0, w, h);
+    // Cut out the background
+    normalCtx.filter = 'none';
+    normalCtx.globalCompositeOperation = 'destination-in';
+    normalCtx.drawImage(results.segmentationMask, 0, 0, w, h);
+    normalCtx.restore();
+  }
+
+  // 3. Final Compositing on Main Canvas
+  mainCtx.clearRect(0, 0, w, h);
+  
+  // A. Draw Text Wall
+  mainCtx.globalCompositeOperation = 'source-over';
+  mainCtx.drawImage(textCanvas, 0, 0, w, h);
+  
+  // B. Paint Video into the Text Letters
+  mainCtx.globalCompositeOperation = 'source-in';
+  mainCtx.drawImage(videoCanvas, 0, 0, w, h);
+  
+  // C. HALF MODE MAGIC: Draw exactly 50% of the normal face over the left side
+  if (isHalfMode) {
+    mainCtx.globalCompositeOperation = 'source-over';
+    // drawImage(image, sx, sy, sWidth, sHeight, dx, dy, dWidth, dHeight)
+    mainCtx.drawImage(normalCanvas, 0, 0, w/2, h, 0, 0, w/2, h);
+  }
+  
+  // D. Drop the Black Background behind everything
+  mainCtx.globalCompositeOperation = 'destination-over';
+  mainCtx.fillStyle = '#000000';
+  mainCtx.fillRect(0, 0, w, h);
+  
+  // Reset
+  mainCtx.globalCompositeOperation = 'source-over';
+}
+
+// ==========================================
+// --- CAPTURE PHOTO & VIDEO LOGIC ---
+// ==========================================
+
+let captureType = null;
+let mediaRecorder;
+let recordedChunks = [];
+
+const timerMenu = document.getElementById('timer-menu');
+const timerTitle = document.getElementById('timer-title');
+const uiPanel = document.getElementById('ui-panel');
+const bigCountdown = document.getElementById('big-countdown');
+const stopRecordingBtn = document.getElementById('stop-recording-btn');
+
+document.getElementById('btn-photo').addEventListener('click', () => {
+  captureType = 'photo';
+  timerTitle.innerText = "Photo Timer";
+  timerMenu.style.display = 'block';
+});
+
+document.getElementById('btn-video').addEventListener('click', () => {
+  captureType = 'video';
+  timerTitle.innerText = "Video Timer";
+  timerMenu.style.display = 'block';
+});
+
+document.getElementById('cancel-timer').addEventListener('click', () => {
+  timerMenu.style.display = 'none';
+});
+
+document.querySelectorAll('.timer-btn').forEach(btn => {
+  btn.addEventListener('click', (e) => {
+    const seconds = parseInt(e.target.getAttribute('data-time'));
+    timerMenu.style.display = 'none';
+    uiPanel.style.display = 'none';
+    startCountdown(seconds);
+  });
+});
+
+function startCountdown(seconds) {
+  let timeLeft = seconds;
+  bigCountdown.style.display = 'block';
+  bigCountdown.innerText = timeLeft;
+
+  const interval = setInterval(() => {
+    timeLeft--;
+    if (timeLeft > 0) {
+      bigCountdown.innerText = timeLeft;
+    } else {
+      clearInterval(interval);
+      bigCountdown.style.display = 'none';
+      executeCapture();
+    }
+  }, 1000);
+}
+
+function executeCapture() {
+  if (captureType === 'photo') {
+    takePhoto();
+    uiPanel.style.display = 'flex'; 
+  } else if (captureType === 'video') {
+    startVideoRecording();
+  }
+}
+
+function takePhoto() {
+  const link = document.createElement('a');
+  link.download = `Portrait_${Date.now()}.png`;
+  link.href = mainCanvas.toDataURL('image/png');
+  link.click();
+}
+
+function startVideoRecording() {
+  recordedChunks = [];
+  
+  const canvasStream = mainCanvas.captureStream(30); 
+  const tracks = [...canvasStream.getVideoTracks()];
+  
+  if (globalMediaStream) {
+    const audioTracks = globalMediaStream.getAudioTracks();
+    if (audioTracks.length > 0) {
+      tracks.push(audioTracks[0]);
+    }
+  }
+
+  const finalStream = new MediaStream(tracks);
+  
+  mediaRecorder = new MediaRecorder(finalStream, { mimeType: 'video/webm' });
+  
+  mediaRecorder.ondataavailable = function(e) {
+    if (e.data.size > 0) {
+      recordedChunks.push(e.data);
+    }
+  };
+
+  mediaRecorder.onstop = function() {
+    const blob = new Blob(recordedChunks, { type: 'video/webm' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Portrait_Video_${Date.now()}.webm`;
+    a.click();
+    URL.revokeObjectURL(url);
+    
+    stopRecordingBtn.style.display = 'none';
+    uiPanel.style.display = 'flex';
+  };
+
+  mediaRecorder.start();
+  stopRecordingBtn.style.display = 'block'; 
+}
+
+stopRecordingBtn.addEventListener('click', () => {
+  if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+    mediaRecorder.stop();
+  }
+});
+
+startCamera();
+</script>
+</body>
+</html>
