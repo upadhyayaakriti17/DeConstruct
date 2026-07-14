@@ -47,7 +47,7 @@ canvas {
   z-index: 10;
   border: 1px solid rgba(255, 255, 255, 0.1);
   white-space: nowrap;
-  flex-wrap: nowrap; /* Forces everything to stay on one line */
+  flex-wrap: nowrap;
   justify-content: center;
 }
 
@@ -60,7 +60,6 @@ canvas {
   border-right: 1px solid rgba(255, 255, 255, 0.15);
 }
 
-/* Ensure the style group keeps its border to separate it from the buttons */
 .control-group:nth-child(3) {
   border-right: 1px solid rgba(255, 255, 255, 0.15); 
 }
@@ -76,7 +75,7 @@ label {
 input[type="text"] {
   padding: 6px 10px;
   font-size: 13px;
-  width: 150px; /* Slightly reduced to fit new button */
+  width: 150px;
   border: none;
   border-radius: 6px;
   background: rgba(255, 255, 255, 0.1);
@@ -342,13 +341,12 @@ const textCtx = textCanvas.getContext('2d');
 const videoCanvas = document.createElement('canvas');
 const videoCtx = videoCanvas.getContext('2d');
 
-// NEW: Canvas for the normal, un-textified face (used for Half Mode)
 const normalCanvas = document.createElement('canvas');
 const normalCtx = normalCanvas.getContext('2d');
 
 let layoutTimeout;
 let globalMediaStream = null; 
-let isHalfMode = false; // State tracker for Half/Full face
+let isHalfMode = false;
 
 // Toggle Button Logic
 const btnSplit = document.getElementById('btn-split');
@@ -363,7 +361,6 @@ btnSplit.addEventListener('click', () => {
   }
 });
 
-// --- Generates the Static Text Wall ---
 function generateTextWall() {
   const w = mainCanvas.width;
   const h = mainCanvas.height;
@@ -401,7 +398,6 @@ function generateTextWall() {
   }
 }
 
-// --- UI Event Listeners ---
 function triggerLayoutUpdate() {
   const rawText = thoughtInput.value.trim();
   wordsArray = rawText ? rawText.split(/\s+/) : ["Think"];
@@ -431,29 +427,48 @@ function resize() {
 window.addEventListener('resize', resize);
 resize();
 
-// --- MediaPipe Setup ---
+// MediaPipe Setup
 const selfieSegmentation = new SelfieSegmentation({
   locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation/${file}`
 });
 selfieSegmentation.setOptions({ modelSelection: 1 });
 selfieSegmentation.onResults(onSegmentationResults);
 
+// --- ROBUST CAMERA INITIALIZATION ---
 async function startCamera() {
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      video: { width: 1280, height: 720, facingMode: "user" },
-      audio: true 
-    });
+    let stream;
+    try {
+      // First attempt: Try to get both Camera and Mic safely
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" },
+        audio: true 
+      });
+    } catch (micError) {
+      // Second attempt: If it fails (likely due to no microphone), try just the camera
+      console.warn("Could not get microphone, trying video only...");
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" },
+        audio: false 
+      });
+    }
+
     globalMediaStream = stream; 
     video.srcObject = stream;
     
+    // CRITICAL FIX: Attach the event listener BEFORE we tell the video to play
     video.addEventListener('loadeddata', () => {
-      loadingEl.style.opacity = 0;
+      loadingEl.style.opacity = 0; // Hides the loading text
       triggerLayoutUpdate();
-      requestAnimationFrame(sendVideoToModel);
+      requestAnimationFrame(sendVideoToModel); // Starts the visual effect
     });
+
+    // Now it's safe to force playback for Safari compatibility
+    await video.play(); 
+    
   } catch (err) {
-    loadingEl.innerText = "CAMERA/MIC ACCESS DENIED.";
+    console.error("Media Error: ", err);
+    loadingEl.innerText = "CAMERA ACCESS DENIED OR UNAVAILABLE.";
   }
 }
 
@@ -464,28 +479,45 @@ async function sendVideoToModel() {
   requestAnimationFrame(sendVideoToModel);
 }
 
-// --- The Rendering Pipeline ---
+// --- UPDATED RENDERING PIPELINE FOR SAFARI GRAYSCALE ---
 function onSegmentationResults(results) {
   const w = mainCanvas.width;
   const h = mainCanvas.height;
   const fillMode = fillStyleSelect.value;
 
-  // 1. Prepare Typographic Video Mask 
   videoCtx.clearRect(0, 0, w, h);
   videoCtx.save();
   videoCtx.translate(w, 0);
   videoCtx.scale(-1, 1); 
   
   if (fillMode === 'video' || fillMode === 'grayscale') {
+    // FIX 1: Use decimals instead of percentages for better Safari parsing
     videoCtx.filter = fillMode === 'video' ? 
-      'contrast(125%) brightness(110%)' : 
-      'grayscale(100%) contrast(140%) brightness(110%)';
-    videoCtx.drawImage(results.image, 0, 0, w, h);
-  } else {
-    videoCtx.filter = 'grayscale(100%) contrast(140%) brightness(130%)'; 
+      'contrast(1.25) brightness(1.1)' : 
+      'contrast(1.4) brightness(1.1)';
+      
     videoCtx.drawImage(results.image, 0, 0, w, h);
     
+    // FIX 2: Force true grayscale natively using Canvas Blend Modes (Bulletproof)
+    if (fillMode === 'grayscale') {
+      videoCtx.filter = 'none';
+      videoCtx.globalCompositeOperation = 'color';
+      videoCtx.fillStyle = '#000000';
+      videoCtx.fillRect(0, 0, w, h);
+      videoCtx.globalCompositeOperation = 'source-over'; // Reset
+    }
+  } else {
+    // Solid & Gradient modes
+    videoCtx.filter = 'contrast(1.4) brightness(1.3)'; 
+    videoCtx.drawImage(results.image, 0, 0, w, h);
+    
+    // Force grayscale base first before multiplying colors
     videoCtx.filter = 'none';
+    videoCtx.globalCompositeOperation = 'color';
+    videoCtx.fillStyle = '#000000';
+    videoCtx.fillRect(0, 0, w, h);
+    
+    // Apply the chosen colors
     videoCtx.globalCompositeOperation = 'multiply';
     
     if (fillMode === 'solid') {
@@ -505,53 +537,42 @@ function onSegmentationResults(results) {
   videoCtx.drawImage(results.segmentationMask, 0, 0, w, h);
   videoCtx.restore();
 
-  // 2. Prepare Normal Face Mask (Only if Half Mode is ON)
+  // Normal Face Mask (Half Mode)
   if (isHalfMode) {
     normalCtx.clearRect(0, 0, w, h);
     normalCtx.save();
     normalCtx.translate(w, 0);
     normalCtx.scale(-1, 1);
-    // Draw raw video slightly brightened
-    normalCtx.filter = 'contrast(110%) brightness(105%)';
+    normalCtx.filter = 'contrast(1.1) brightness(1.05)';
     normalCtx.drawImage(results.image, 0, 0, w, h);
-    // Cut out the background
     normalCtx.filter = 'none';
     normalCtx.globalCompositeOperation = 'destination-in';
     normalCtx.drawImage(results.segmentationMask, 0, 0, w, h);
     normalCtx.restore();
   }
 
-  // 3. Final Compositing on Main Canvas
+  // Final Compositing on Main Canvas
   mainCtx.clearRect(0, 0, w, h);
   
-  // A. Draw Text Wall
   mainCtx.globalCompositeOperation = 'source-over';
   mainCtx.drawImage(textCanvas, 0, 0, w, h);
   
-  // B. Paint Video into the Text Letters
   mainCtx.globalCompositeOperation = 'source-in';
   mainCtx.drawImage(videoCanvas, 0, 0, w, h);
   
-  // C. HALF MODE MAGIC: Draw exactly 50% of the normal face over the left side
   if (isHalfMode) {
     mainCtx.globalCompositeOperation = 'source-over';
-    // drawImage(image, sx, sy, sWidth, sHeight, dx, dy, dWidth, dHeight)
     mainCtx.drawImage(normalCanvas, 0, 0, w/2, h, 0, 0, w/2, h);
   }
   
-  // D. Drop the Black Background behind everything
   mainCtx.globalCompositeOperation = 'destination-over';
   mainCtx.fillStyle = '#000000';
   mainCtx.fillRect(0, 0, w, h);
   
-  // Reset
   mainCtx.globalCompositeOperation = 'source-over';
 }
 
-// ==========================================
-// --- CAPTURE PHOTO & VIDEO LOGIC ---
-// ==========================================
-
+// Capture Logic
 let captureType = null;
 let mediaRecorder;
 let recordedChunks = [];
@@ -620,6 +641,7 @@ function takePhoto() {
   link.click();
 }
 
+// --- ROBUST VIDEO RECORDING WITH FALLBACKS ---
 function startVideoRecording() {
   recordedChunks = [];
   
@@ -635,7 +657,18 @@ function startVideoRecording() {
 
   const finalStream = new MediaStream(tracks);
   
-  mediaRecorder = new MediaRecorder(finalStream, { mimeType: 'video/webm' });
+  let options = { mimeType: 'video/webm' };
+  // Fallback for Safari/iOS
+  if (!MediaRecorder.isTypeSupported('video/webm')) {
+    options = { mimeType: 'video/mp4' }; 
+  }
+
+  try {
+    mediaRecorder = new MediaRecorder(finalStream, options);
+  } catch (e) {
+    // Ultimate fallback
+    mediaRecorder = new MediaRecorder(finalStream); 
+  }
   
   mediaRecorder.ondataavailable = function(e) {
     if (e.data.size > 0) {
@@ -644,11 +677,17 @@ function startVideoRecording() {
   };
 
   mediaRecorder.onstop = function() {
-    const blob = new Blob(recordedChunks, { type: 'video/webm' });
+    // Determine the correct extension to use when saving
+    let ext = 'webm';
+    if (mediaRecorder.mimeType && mediaRecorder.mimeType.includes('mp4')) {
+      ext = 'mp4';
+    }
+
+    const blob = new Blob(recordedChunks, { type: mediaRecorder.mimeType || 'video/webm' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `Portrait_Video_${Date.now()}.webm`;
+    a.download = `Portrait_Video_${Date.now()}.${ext}`;
     a.click();
     URL.revokeObjectURL(url);
     
